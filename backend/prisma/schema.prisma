@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Authorization {
+  id        String   @id @default(cuid())
+  asset     String
+  owner     String
+  scope     String
+  expiresAt DateTime
+  status    String   @default("recorded")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([asset, expiresAt])
+}
+
+model AssessmentReport {
+  id          String   @id @default(cuid())
+  asset       String
+  moduleId    String
+  status      String   @default("pending")
+  summary     String?
+  createdAt   DateTime @default(now())
+  @@index([asset, createdAt])
+}
