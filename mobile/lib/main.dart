@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'api_client.dart';
 
 void main() => runApp(const CyberXProApp());
 
@@ -48,6 +49,46 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   int tab = 0;
   final List<AuthorizationRecord> authorizations = [];
+  final ApiClient api = ApiClient();
+  bool? backendHealthy;
+  String? backendError;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkBackend();
+    _loadAuthorizations();
+  }
+
+  Future<void> _checkBackend() async {
+    if (!api.isConfigured) return;
+    try {
+      final healthy = await api.health();
+      if (mounted) setState(() { backendHealthy = healthy; backendError = null; });
+    } catch (error) {
+      if (mounted) setState(() { backendHealthy = false; backendError = error.toString(); });
+    }
+  }
+
+  Future<void> _loadAuthorizations() async {
+    if (!api.isConfigured) return;
+    try {
+      final remote = await api.fetchAuthorizations();
+      if (!mounted) return;
+      setState(() {
+        authorizations
+          ..clear()
+          ..addAll(remote.map((item) => AuthorizationRecord(
+            asset: item['asset'] as String,
+            owner: item['owner'] as String,
+            scope: item['scope'] as String,
+            expiry: DateTime.parse(item['expiresAt'] as String),
+          )));
+      });
+    } catch (error) {
+      if (mounted) setState(() { backendHealthy = false; backendError = error.toString(); });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +126,15 @@ class _DashboardPageState extends State<DashboardPage> {
               Row(children: [Icon(Icons.verified_user, color: Color(0xFF40D7B5)), SizedBox(width: 8), Text('التحقق من التفويض مطلوب قبل أي تقييم')]),
             ]),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          Card(child: ListTile(
+            leading: Icon(api.isConfigured ? (backendHealthy == true ? Icons.cloud_done : Icons.cloud_off) : Icons.cloud_queue,
+              color: api.isConfigured && backendHealthy == true ? const Color(0xFF40D7B5) : Colors.orangeAccent),
+            title: Text(!api.isConfigured ? 'الخادم غير مضبوط' : backendHealthy == true ? 'الخادم متصل' : backendHealthy == false ? 'تعذر الاتصال بالخادم' : 'جارٍ الاتصال بالخادم'),
+            subtitle: Text(!api.isConfigured ? 'شغّل التطبيق مع CYBERX_API_BASE_URL لربط واجهة الهاتف بالخادم.' : backendError ?? api.baseUrl),
+            trailing: IconButton(onPressed: _checkBackend, icon: const Icon(Icons.refresh), tooltip: 'إعادة الاتصال'),
+          )),
+          const SizedBox(height: 12),
           Row(children: [
             const Expanded(child: Text('وحدات التقييم', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
             Chip(label: Text('${modules.length} وحدات')),
@@ -110,7 +159,21 @@ class _DashboardPageState extends State<DashboardPage> {
         ],
       );
 
-  void _addAuthorization(AuthorizationRecord record) => setState(() => authorizations.add(record));
+  Future<void> _addAuthorization(AuthorizationRecord record) async {
+    if (api.isConfigured) {
+      await api.createAuthorization({
+        'asset': record.asset,
+        'owner': record.owner,
+        'scope': record.scope,
+        'expiresAt': record.expiry.toUtc().toIso8601String(),
+        'accepted': true,
+      });
+      await _loadAuthorizations();
+      if (mounted) setState(() => backendHealthy = true);
+    } else {
+      setState(() => authorizations.add(record));
+    }
+  }
 
   void _showPolicy(BuildContext context) => showDialog<void>(
         context: context,
@@ -152,7 +215,7 @@ class AuthorizationRecord {
 class AuthorizationPage extends StatefulWidget {
   const AuthorizationPage({super.key, required this.records, required this.onAdd});
   final List<AuthorizationRecord> records;
-  final ValueChanged<AuthorizationRecord> onAdd;
+  final Future<void> Function(AuthorizationRecord) onAdd;
   @override
   State<AuthorizationPage> createState() => _AuthorizationPageState();
 }
@@ -175,10 +238,14 @@ class _AuthorizationPageState extends State<AuthorizationPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أكمل البيانات وأكد وجود تصريح مكتوب.')));
       return;
     }
-    widget.onAdd(AuthorizationRecord(asset: asset.text.trim(), owner: owner.text.trim(), scope: scope.text.trim(), expiry: expiry));
-    asset.clear(); owner.clear(); scope.clear();
-    setState(() => accepted = false);
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تسجيل التفويض على هذا الجهاز.')));
+    try {
+      await widget.onAdd(AuthorizationRecord(asset: asset.text.trim(), owner: owner.text.trim(), scope: scope.text.trim(), expiry: expiry));
+      asset.clear(); owner.clear(); scope.clear();
+      setState(() => accepted = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم تسجيل التفويض ${ApiClient.isConfiguredGlobally ? 'على الخادم' : 'محلياً على هذا الجهاز'}.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('فشل الحفظ على الخادم: $error')));
+    }
   }
 
   @override
