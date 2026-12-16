@@ -15,6 +15,11 @@ void main() {
     await tester.tap(find.text('التفويضات'));
     await tester.pumpAndSettle();
     expect(find.text('إدارة التفويضات'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('تسجيل التفويض'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('تسجيل التفويض'), findsOneWidget);
   });
 }
