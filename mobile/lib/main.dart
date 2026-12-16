@@ -241,6 +241,7 @@ class _AuthorizationPageState extends State<AuthorizationPage> {
     }
     try {
       await widget.onAdd(AuthorizationRecord(asset: asset.text.trim(), owner: owner.text.trim(), scope: scope.text.trim(), expiry: expiry));
+      if (!mounted) return;
       asset.clear(); owner.clear(); scope.clear();
       setState(() => accepted = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم تسجيل التفويض ${ApiClient.isConfiguredGlobally ? 'على الخادم' : 'محلياً على هذا الجهاز'}.')));
